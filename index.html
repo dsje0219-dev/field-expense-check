@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- 외부 전송 금지: 브라우저가 모든 외부 요청을 차단한다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="data:,">
+<title>외근 지출 체크</title>
+<style>
+  :root {
+    --bg: #eceff2;
+    --card: #ffffff;
+    --ink: #18222b;
+    --sub: #56636f;
+    --line: #d3dae0;
+    --field: #f5f7f9;
+    --hero: #1d2a35;
+    --hero-ink: #ffffff;
+    --hero-sub: #b4c1cc;
+    --hero-line: #3a4a58;
+    --action: #1450c4;
+    --action-ink: #ffffff;
+    --toast: #18222b;
+    --toast-ink: #ffffff;
+    --toast-link: #9cc0ff;
+    --coffee: #94582b;
+    --meal: #d4492c;
+    --parking: #2463dc;
+    --transit: #1c8757;
+    --etc: #76828d;
+    --kb: 0px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1418;
+      --card: #1a2127;
+      --ink: #eef2f5;
+      --sub: #a3afb9;
+      --line: #35404a;
+      --field: #11171c;
+      --hero: #22303c;
+      --hero-line: #41525f;
+      --action: #7fabff;
+      --action-ink: #0b1a33;
+      --toast: #eef2f5;
+      --toast-ink: #18222b;
+      --toast-link: #1450c4;
+      --coffee: #c98a58;
+      --meal: #f0785d;
+      --parking: #77a4ff;
+      --transit: #4fc08a;
+      --etc: #98a4ae;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    word-break: keep-all;
+    -webkit-text-size-adjust: 100%;
+  }
+  button, input, label { font: inherit; color: inherit; touch-action: manipulation; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
+  :focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
+  .hidden-visually {
+    position: absolute; width: 1px; height: 1px; margin: -1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+
+  main {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(80px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .card { background: var(--card); border-radius: 14px; padding: 12px; }
+
+  /* 요약 */
+  .hero { background: var(--hero); color: var(--hero-ink); padding: 14px 16px 12px; }
+  .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .hero h1 { font-size: 15px; font-weight: 600; color: var(--hero-sub); }
+  .badge { font-size: 13px; padding: 2px 9px; border: 1px solid var(--hero-line); border-radius: 99px; white-space: nowrap; }
+  .total {
+    font-size: clamp(30px, 10vw, 40px); font-weight: 750; line-height: 1.2;
+    letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  }
+  .stats { display: grid; grid-template-columns: 3fr 2fr; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hero-line); }
+  .stats dt { font-size: 13px; color: var(--hero-sub); }
+  .stats dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stats div + div { border-left: 1px solid var(--hero-line); padding-left: 14px; }
+
+  /* 입력 */
+  form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .chips { border: 0; margin: 0 -12px; padding: 0 12px; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { position: relative; flex: 1 0 auto; }
+  .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .chip span {
+    display: flex; align-items: center; justify-content: center; min-height: 44px; min-width: 60px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 10px; font-weight: 600; color: var(--sub);
+  }
+  .chip input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--card); }
+  .chip input:focus-visible + span { outline: 3px solid var(--action); outline-offset: -3px; }
+
+  .field { position: relative; }
+  .field input {
+    width: 100%; height: 48px; padding: 0 12px;
+    background: var(--field); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .field input::placeholder { color: var(--sub); opacity: 1; }
+  .field input:focus { outline: 2px solid var(--action); outline-offset: -1px; }
+  .amount input { height: 54px; padding-right: 40px; font-size: 24px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .amount input::placeholder { font-size: 17px; font-weight: 500; }
+  .amount .won { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); font-weight: 600; color: var(--sub); pointer-events: none; }
+  .notice { font-size: 13px; color: var(--sub); }
+  .submit {
+    width: 100%; min-height: 52px; border: 0; border-radius: 12px;
+    background: var(--action); color: var(--action-ink); font-size: 18px; font-weight: 700;
+  }
+  .submit:active, .preset:active { filter: brightness(0.9); }
+  .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .preset {
+    min-height: 48px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); font-size: 15px; font-weight: 600;
+  }
+  .preset b { font-weight: 600; color: var(--action); white-space: nowrap; }
+
+  /* 최근 내역 */
+  .list-head { display: flex; justify-content: space-between; align-items: center; }
+  .list-head h2 { font-size: 17px; }
+  .seg { display: flex; }
+  .seg button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--sub); font-weight: 600; }
+  .seg button span { display: block; padding: 4px 0; border-bottom: 2px solid transparent; }
+  .seg button[aria-pressed="true"] { color: var(--ink); }
+  .seg button[aria-pressed="true"] span { border-color: var(--action); }
+  ul { list-style: none; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--etc); }
+  .dot[data-cat="coffee"] { background: var(--coffee); }
+  .dot[data-cat="meal"] { background: var(--meal); }
+  .dot[data-cat="parking"] { background: var(--parking); }
+  .dot[data-cat="transit"] { background: var(--transit); }
+  .what { flex: 1; min-width: 0; }
+  .memo { font-weight: 600; overflow-wrap: anywhere; }
+  .meta { font-size: 13px; color: var(--sub); }
+  .price { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .del { flex: none; width: 44px; height: 44px; margin: 0 -8px 0 -6px; border: 0; border-radius: 10px; background: none; color: var(--sub); display: grid; place-items: center; }
+  .empty { padding: 20px 8px; text-align: center; color: var(--sub); border-top: 1px solid var(--line); }
+
+  /* 토스트: --kb는 화면 키보드가 가리는 높이 */
+  .toast {
+    position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom) + var(--kb));
+    transform: translateX(-50%); width: max-content; max-width: min(calc(100vw - 24px), 456px);
+    display: flex; align-items: center; min-height: 48px; padding: 0 16px;
+    background: var(--toast); color: var(--toast-ink); border-radius: 12px; font-weight: 600;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+    visibility: hidden; opacity: 0; transition: opacity 0.15s;
+  }
+  .toast.on { visibility: visible; opacity: 1; }
+  .toast p { padding: 10px 0; overflow-wrap: anywhere; }
+  .toast button { flex: none; min-height: 48px; margin: 0 -16px 0 4px; padding: 0 16px; border: 0; background: none; color: var(--toast-link); font-weight: 700; }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="card hero">
+    <div class="hero-top">
+      <h1>오늘 외근 지출</h1>
+      <span class="badge" id="today"></span>
+    </div>
+    <p class="total" id="total">0원</p>
+    <dl class="stats">
+      <div><dt>이번 주 합계</dt><dd id="week">0원</dd></div>
+      <div><dt>오늘 건수</dt><dd id="count">0건</dd></div>
+    </dl>
+  </section>
+
+  <section class="card" aria-label="지출 입력">
+    <form id="form" novalidate autocomplete="off">
+      <fieldset class="chips" id="chips"><legend class="hidden-visually">분류</legend></fieldset>
+      <div class="field amount">
+        <input id="amount" type="text" inputmode="numeric" enterkeyhint="next" placeholder="금액" aria-label="금액(원)">
+        <span class="won" aria-hidden="true">원</span>
+      </div>
+      <div class="field">
+        <input id="memo" type="text" maxlength="60" enterkeyhint="done" placeholder="메모 (선택)" aria-label="메모(선택)" aria-describedby="notice">
+      </div>
+      <p class="notice" id="notice">실명·전화번호·계좌번호는 적지 마세요.</p>
+      <button class="submit" type="submit">기록하기</button>
+    </form>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section class="card">
+    <div class="list-head">
+      <h2>최근 내역</h2>
+      <div class="seg" role="group" aria-label="기간">
+        <button type="button" data-filter="today"><span>오늘</span></button>
+        <button type="button" data-filter="week"><span>이번 주</span></button>
+      </div>
+    </div>
+    <ul id="list"></ul>
+    <p class="empty" id="empty" hidden>아직 기록이 없어요. 위 버튼으로 1초 만에 추가해 보세요.</p>
+  </section>
+</main>
+
+<div class="toast" id="toast">
+  <p id="toastText" role="status"></p>
+  <button type="button" id="undo" hidden>실행 취소</button>
+</div>
+
+<template id="rowTpl">
+  <li class="row">
+    <span class="dot"></span>
+    <div class="what"><p class="memo"></p><p class="meta"></p></div>
+    <span class="price"></span>
+    <button type="button" class="del">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
+    </button>
+  </li>
+</template>
+
+<script>
+(() => {
+  'use strict';
+
+  const CATS = { coffee: '커피', meal: '식사', parking: '주차', transit: '교통', etc: '기타' };
+  const PRESETS = [
+    { cat: 'coffee', memo: '아메리카노', amount: 4500 },
+    { cat: 'meal', memo: '점심', amount: 10000 },
+    { cat: 'parking', memo: '주차', amount: 3000 },
+    { cat: 'transit', memo: '택시', amount: 12000 },
+  ];
+  const DEFAULT_CAT = 'coffee';
+  const PREFIX = 'exp:';
+  const FILTER_KEY = 'expFilter';
+  const MAX_DIGITS = 9;
+  const TOAST_MS = 1600;
+  const UNDO_MS = 4000;
+
+  const $ = (id) => document.getElementById(id);
+  const won = (n) => n.toLocaleString('ko-KR') + '원';
+  const pad = (n) => String(n).padStart(2, '0');
+  // toISOString은 UTC 기준이라 오전 9시 전 기록이 전날이 되므로 쓰지 않는다
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  /* ---------- 저장소 ---------- */
+  function isValid(x) {
+    return x && typeof x.id === 'string' && Object.hasOwn(CATS, x.cat) && typeof x.memo === 'string' &&
+      Number.isFinite(x.amount) && x.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date) &&
+      typeof x.time === 'string' && Number.isFinite(x.ts);
+  }
+  function loadAll() {
+    const items = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key.startsWith(PREFIX)) continue;
+        try {
+          const item = JSON.parse(localStorage.getItem(key));
+          if (isValid(item) && key === PREFIX + item.id) items.push(item);
+        } catch { /* 손상된 항목은 건너뛴다 */ }
+      }
+    } catch { /* 저장소가 막힌 브라우저 */ }
+    return items.sort((a, b) => b.ts - a.ts);
+  }
+  function save(item) {
+    try {
+      localStorage.setItem(PREFIX + item.id, JSON.stringify(item));
+      return true;
+    } catch {
+      toast('이 브라우저에 저장할 수 없어요');
+      return false;
+    }
+  }
+
+  /* ---------- 화면 ---------- */
+  let filter = 'today';
+  try { if (sessionStorage.getItem(FILTER_KEY) === 'week') filter = 'week'; } catch {}
+
+  function render() {
+    const now = new Date();
+    const today = ymd(now);
+    const sinceMonday = (now.getDay() + 6) % 7;
+    const weekDay = (offset) => ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday + offset));
+    const monday = weekDay(0);
+    const sunday = weekDay(6);
+
+    const items = loadAll();
+    const todays = items.filter((x) => x.date === today);
+    const weeks = items.filter((x) => x.date >= monday && x.date <= sunday);
+    const sum = (list) => list.reduce((acc, x) => acc + x.amount, 0);
+
+    $('today').textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 (${'일월화수목금토'[now.getDay()]})`;
+    $('total').textContent = won(sum(todays));
+    $('week').textContent = won(sum(weeks));
+    $('count').textContent = `${todays.length}건`;
+
+    document.querySelectorAll('[data-filter]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
+    });
+
+    const shown = filter === 'week' ? weeks : todays;
+    $('empty').hidden = shown.length > 0;
+    $('list').replaceChildren(...shown.map((x) => {
+      const row = $('rowTpl').content.firstElementChild.cloneNode(true);
+      const day = x.date === today ? '오늘' : x.date.slice(5).replace('-', '/');
+      row.querySelector('.dot').dataset.cat = x.cat;
+      row.querySelector('.memo').textContent = x.memo;
+      row.querySelector('.meta').textContent = `${CATS[x.cat]} · ${day} ${x.time}`;
+      row.querySelector('.price').textContent = won(x.amount);
+      const del = row.querySelector('.del');
+      del.setAttribute('aria-label', `${x.memo} ${won(x.amount)} 삭제`);
+      del.addEventListener('click', () => remove(x));
+      return row;
+    }));
+  }
+
+  /* ---------- 토스트 ---------- */
+  let toastTimer;
+  let undoItem = null;
+  function toast(text, removed = null) {
+    clearTimeout(toastTimer);
+    undoItem = removed;
+    $('toastText').textContent = text;
+    $('undo').hidden = !removed;
+    $('toast').classList.add('on');
+    toastTimer = setTimeout(hideToast, removed ? UNDO_MS : TOAST_MS);
+  }
+  function hideToast() {
+    clearTimeout(toastTimer);
+    undoItem = null;
+    $('toast').classList.remove('on');
+  }
+
+  /* ---------- 동작 ---------- */
+  function add({ cat, memo, amount }) {
+    const now = new Date();
+    const item = {
+      id: now.getTime().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      cat,
+      memo: memo || CATS[cat],
+      amount,
+      date: ymd(now),
+      time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      ts: now.getTime(),
+    };
+    if (!save(item)) return false;
+    render();
+    toast(`${item.memo} ${won(amount)} 기록됨`);
+    return true;
+  }
+
+  function remove(item) {
+    try { localStorage.removeItem(PREFIX + item.id); } catch { return; }
+    render();
+    toast('삭제했어요', item);
+  }
+
+  // 전화번호, 또는 구분자를 포함해 숫자가 10자리 이상 이어지면 계좌·카드번호로 본다
+  function hasPrivateNumber(memo) {
+    const text = memo.normalize('NFKC')
+      .replace(/(^|[^\d-])20\d\d([-./])(0?[1-9]|1[0-2])\2(0?[1-9]|[12]\d|3[01])(?![\d-])/g, '$1날짜');
+    const landline = /(^|\D)0\d{1,2}[-.\s)]{1,2}\d{3,4}[-.\s]{1,2}\d{4}(?!\d)/;
+    const longRun = /\d(?:[-.\s\u2010-\u2015]{0,3}\d){9,}/;
+    return landline.test(text) || longRun.test(text);
+  }
+
+  const digitsOf = (s) => s.normalize('NFKC').replace(/\..*$/, '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, MAX_DIGITS);
+
+  $('amount').addEventListener('input', (e) => {
+    const el = e.target;
+    const digitsAfterCaret = el.value.slice(el.selectionStart).replace(/\D/g, '').length;
+    const digits = digitsOf(el.value);
+    el.value = digits ? Number(digits).toLocaleString('ko-KR') : '';
+    // 쉼표가 다시 찍혀도 편집 중이던 자리를 유지한다
+    let pos = el.value.length;
+    for (let left = digitsAfterCaret; left > 0 && pos > 0; pos--) {
+      if (/\d/.test(el.value[pos - 1])) left--;
+    }
+    el.setSelectionRange(pos, pos);
+  });
+  $('amount').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); $('memo').focus(); }
+  });
+
+  // 메모 칸의 Enter는 폼 기본 제출로 처리되어 한글 조합 중 입력과 충돌하지 않는다
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const amount = Number(digitsOf($('amount').value));
+    const memo = $('memo').value.trim();
+    if (!(amount > 0)) {
+      $('amount').focus();
+      toast('금액을 입력해 주세요');
+      return;
+    }
+    if (hasPrivateNumber(memo)) {
+      $('memo').focus();
+      toast('메모에서 전화·계좌번호를 지워 주세요');
+      return;
+    }
+    if (!add({ cat: e.target.elements.cat.value, memo, amount })) return;
+    e.target.reset();
+    $('amount').focus();
+  });
+
+  $('undo').addEventListener('click', () => {
+    const item = undoItem;
+    if (!item || !save(item)) return;
+    render();
+    toast('되돌렸어요');
+  });
+
+  document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
+    filter = b.dataset.filter;
+    try { sessionStorage.setItem(FILTER_KEY, filter); } catch {}
+    render();
+  }));
+
+  /* ---------- 시작 ---------- */
+  for (const [code, name] of Object.entries(CATS)) {
+    const label = document.createElement('label');
+    label.className = 'chip';
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'radio', name: 'cat', value: code, defaultChecked: code === DEFAULT_CAT });
+    const span = document.createElement('span');
+    span.textContent = name;
+    label.append(input, span);
+    $('chips').append(label);
+  }
+  for (const p of PRESETS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'preset';
+    const price = document.createElement('b');
+    price.textContent = '+' + won(p.amount);
+    b.append(p.memo + ' ', price);
+    b.addEventListener('click', () => add(p));
+    $('presets').append(b);
+  }
+
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const fit = () => {
+      const hiddenPx = vv.scale > 1.01 ? 0 : Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty('--kb', hiddenPx + 'px');
+    };
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+  }
+
+  // 자정을 넘겨 다시 열거나 다른 탭에서 기록한 경우에도 합계를 맞춘다
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  window.addEventListener('pageshow', render);
+  window.addEventListener('storage', render);
+
+  render();
+  $('amount').focus({ preventScroll: true });
+})();
+</script>
+</body>
+</html>
