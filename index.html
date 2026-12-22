@@ -30,6 +30,7 @@
     --meal: #d4492c;
     --parking: #2463dc;
     --transit: #1c8757;
+    --lodging: #7448aa;
     --etc: #76828d;
     --kb: 0px;
   }
@@ -52,6 +53,7 @@
       --meal: #f0785d;
       --parking: #77a4ff;
       --transit: #4fc08a;
+      --lodging: #bc93ef;
       --etc: #98a4ae;
     }
   }
@@ -149,6 +151,7 @@
   .dot[data-cat="meal"] { background: var(--meal); }
   .dot[data-cat="parking"] { background: var(--parking); }
   .dot[data-cat="transit"] { background: var(--transit); }
+  .dot[data-cat="lodging"] { background: var(--lodging); }
   .what { flex: 1; min-width: 0; }
   .memo { font-weight: 600; overflow-wrap: anywhere; }
   .meta { font-size: 13px; color: var(--sub); }
@@ -234,7 +237,7 @@
 (() => {
   'use strict';
 
-  const CATS = { coffee: '커피', meal: '식사', parking: '주차', transit: '교통', etc: '기타' };
+  const CATS = { coffee: '커피', meal: '식사', parking: '주차', transit: '교통', lodging: '숙박비', etc: '기타' };
   const PRESETS = [
     { cat: 'coffee', memo: '아메리카노', amount: 4500 },
     { cat: 'meal', memo: '점심', amount: 10000 },
