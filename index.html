@@ -97,6 +97,16 @@
   .stats dt { font-size: 13px; color: var(--hero-sub); }
   .stats dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .stats div + div { border-left: 1px solid var(--hero-line); padding-left: 14px; }
+  .month-summary {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 4px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hero-line);
+  }
+  .month-summary label { color: var(--hero-sub); font-size: 13px; }
+  .month-summary select {
+    min-height: 44px; padding: 0 6px; border: 1px solid var(--hero-line); border-radius: 8px;
+    background: var(--hero); color: var(--hero-ink); font: inherit;
+  }
+  .month-summary output { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
 
   /* 입력 */
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -155,6 +165,12 @@
   .price { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .del { flex: none; width: 44px; height: 44px; margin: 0 -8px 0 -6px; border: 0; border-radius: 10px; background: none; color: var(--sub); display: grid; place-items: center; }
   .empty { padding: 20px 8px; text-align: center; color: var(--sub); border-top: 1px solid var(--line); }
+  .export { display: flex; justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--line); }
+  .export button {
+    min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); color: var(--action); font-weight: 600;
+  }
+  .export button:disabled { color: var(--sub); opacity: 0.65; cursor: default; }
 
   /* 토스트: --kb는 화면 키보드가 가리는 높이 */
   .toast {
@@ -183,6 +199,11 @@
       <div><dt>이번 주 합계</dt><dd id="week">0원</dd></div>
       <div><dt>오늘 건수</dt><dd id="count">0건</dd></div>
     </dl>
+    <div class="month-summary">
+      <label for="month">월별 합계</label>
+      <select id="month"></select>
+      <output id="monthTotal" for="month" aria-label="선택한 달 지출 합계">0원</output>
+    </div>
   </section>
 
   <section class="card" aria-label="지출 입력">
@@ -211,6 +232,9 @@
     </div>
     <ul id="list"></ul>
     <p class="empty" id="empty" hidden>아직 기록이 없어요. 위 버튼으로 1초 만에 추가해 보세요.</p>
+    <div class="export">
+      <button id="exportCsv" type="button" disabled>전체 내역 CSV 내보내기</button>
+    </div>
   </section>
 </main>
 
@@ -286,7 +310,24 @@
 
   /* ---------- 화면 ---------- */
   let filter = 'today';
+  let selectedMonth = '';
   try { if (sessionStorage.getItem(FILTER_KEY) === 'week') filter = 'week'; } catch {}
+
+  function renderMonth(items, currentMonth) {
+    const totals = new Map([[currentMonth, 0]]);
+    for (const { date, amount } of items) {
+      const month = date.slice(0, 7);
+      totals.set(month, (totals.get(month) ?? 0) + amount);
+    }
+
+    const select = $('month');
+    select.replaceChildren(...[...totals.keys()].sort().reverse().map((month) => {
+      const [year, number] = month.split('-');
+      return new Option(`${year}년 ${Number(number)}월`, month);
+    }));
+    select.value = totals.has(selectedMonth) ? selectedMonth : currentMonth;
+    $('monthTotal').value = won(totals.get(select.value));
+  }
 
   function render() {
     const now = new Date();
@@ -305,6 +346,8 @@
     $('total').textContent = won(sum(todays));
     $('week').textContent = won(sum(weeks));
     $('count').textContent = `${todays.length}건`;
+    renderMonth(items, today.slice(0, 7));
+    $('exportCsv').disabled = items.length === 0;
 
     document.querySelectorAll('[data-filter]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
@@ -367,6 +410,32 @@
     toast('삭제했어요', item);
   }
 
+  function csvText(value) {
+    // 스프레드시트에서 메모 등 사용자 입력이 수식으로 실행되지 않도록 한다.
+    const text = /^[=+@-]/.test(value.normalize('NFKC').trimStart()) ? "'" + value : value;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+
+  function exportCsv() {
+    const items = loadAll();
+    if (items.length === 0) return;
+
+    const rows = ['날짜,시간,분류,메모,금액(원)'];
+    for (const { date, time, cat, memo, amount } of items) {
+      rows.push([csvText(date), csvText(time), csvText(CATS[cat]), csvText(memo), amount].join(','));
+    }
+
+    const csv = new Blob(['\uFEFF', rows.join('\r\n'), '\r\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(csv);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `외근지출_전체_${ymd(new Date())}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
   // 전화번호, 또는 구분자를 포함해 숫자가 10자리 이상 이어지면 계좌·카드번호로 본다
   function hasPrivateNumber(memo) {
     const text = memo.normalize('NFKC')
@@ -420,6 +489,12 @@
     render();
     toast('되돌렸어요');
   });
+
+  $('month').addEventListener('change', (e) => {
+    selectedMonth = e.target.value;
+    renderMonth(loadAll(), ymd(new Date()).slice(0, 7));
+  });
+  $('exportCsv').addEventListener('click', exportCsv);
 
   document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.filter;
