@@ -149,9 +149,47 @@
   .dot[data-cat="meal"] { background: var(--meal); }
   .dot[data-cat="parking"] { background: var(--parking); }
   .dot[data-cat="transit"] { background: var(--transit); }
-  .what { flex: 1; min-width: 0; }
-  .memo { font-weight: 600; overflow-wrap: anywhere; }
-  .meta { font-size: 13px; color: var(--sub); }
+  .what {
+    flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; border: 0; background: none;
+    text-align: left; border-radius: 8px;
+  }
+  .row.editing { background: var(--field); border-radius: 10px; }
+
+  /* 수정 중 표시 */
+  .editbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 0 0 0 12px; border-radius: 10px; background: var(--field); border: 1px solid var(--action);
+    font-size: 14px; font-weight: 600;
+  }
+  .editbar[hidden] { display: none; }
+  .editbar span { overflow-wrap: anywhere; }
+  .editbar button { flex: none; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--action); font-weight: 700; }
+
+  /* 날짜 선택 */
+  .when { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--sub); }
+  .date-pill {
+    position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 99px; color: var(--ink); font-weight: 600; cursor: pointer;
+  }
+  .date-pill.past { border-color: var(--action); color: var(--action); }
+  .date-pill input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .date-pill:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
+  .date-reset { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--sub); text-decoration: underline; text-underline-offset: 3px; }
+  .date-reset[hidden] { display: none; }
+
+  /* 이번 달 정산 */
+  .month-box { margin: 6px 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--field); }
+  .month-box[hidden] { display: none; }
+  .month-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cat-sums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin-top: 6px; font-size: 14px; }
+  .cat-sums div { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .cat-sums b { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .csv {
+    width: 100%; min-height: 44px; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--card); font-weight: 700;
+  }
+  .memo { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .meta { display: block; font-size: 13px; color: var(--sub); }
   .price { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .del { flex: none; width: 44px; height: 44px; margin: 0 -8px 0 -6px; border: 0; border-radius: 10px; background: none; color: var(--sub); display: grid; place-items: center; }
   .empty { padding: 20px 8px; text-align: center; color: var(--sub); border-top: 1px solid var(--line); }
@@ -187,6 +225,10 @@
 
   <section class="card" aria-label="지출 입력">
     <form id="form" novalidate autocomplete="off">
+      <div class="editbar" id="editbar" hidden>
+        <span id="editText">수정 중</span>
+        <button type="button" id="editCancel">취소</button>
+      </div>
       <fieldset class="chips" id="chips"><legend class="hidden-visually">분류</legend></fieldset>
       <div class="field amount">
         <input id="amount" type="text" inputmode="numeric" enterkeyhint="next" placeholder="금액" aria-label="금액(원)">
@@ -196,7 +238,14 @@
         <input id="memo" type="text" maxlength="60" enterkeyhint="done" placeholder="메모 (선택)" aria-label="메모(선택)" aria-describedby="notice">
       </div>
       <p class="notice" id="notice">실명·전화번호·계좌번호는 적지 마세요.</p>
-      <button class="submit" type="submit">기록하기</button>
+      <div class="when">
+        <span>날짜</span>
+        <label class="date-pill" id="datePill"><span id="dateText">오늘</span><span aria-hidden="true">▾</span>
+          <input id="date" type="date" aria-label="기록할 날짜">
+        </label>
+        <button type="button" class="date-reset" id="dateReset" hidden>오늘로</button>
+      </div>
+      <button class="submit" type="submit" id="submitBtn">기록하기</button>
     </form>
     <div class="presets" id="presets"></div>
   </section>
@@ -207,7 +256,13 @@
       <div class="seg" role="group" aria-label="기간">
         <button type="button" data-filter="today"><span>오늘</span></button>
         <button type="button" data-filter="week"><span>이번 주</span></button>
+        <button type="button" data-filter="month"><span>이번 달</span></button>
       </div>
+    </div>
+    <div class="month-box" id="monthBox" hidden>
+      <p class="month-total" id="monthTotal"></p>
+      <div class="cat-sums" id="catSums"></div>
+      <button type="button" class="csv" id="csvBtn">CSV로 내보내기 (엑셀)</button>
     </div>
     <ul id="list"></ul>
     <p class="empty" id="empty" hidden>아직 기록이 없어요. 위 버튼으로 1초 만에 추가해 보세요.</p>
@@ -222,7 +277,7 @@
 <template id="rowTpl">
   <li class="row">
     <span class="dot"></span>
-    <div class="what"><p class="memo"></p><p class="meta"></p></div>
+    <button type="button" class="what"><span class="memo"></span><span class="meta"></span></button>
     <span class="price"></span>
     <button type="button" class="del">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
@@ -286,7 +341,23 @@
 
   /* ---------- 화면 ---------- */
   let filter = 'today';
-  try { if (sessionStorage.getItem(FILTER_KEY) === 'week') filter = 'week'; } catch {}
+  try {
+    const saved = sessionStorage.getItem(FILTER_KEY);
+    if (saved === 'week' || saved === 'month') filter = saved;
+  } catch {}
+
+  let editing = null;   // 수정 중인 항목(원본 사본)
+  let pickDate = '';    // ''이면 오늘, 아니면 고른 지난 날짜(YYYY-MM-DD)
+
+  const sum = (list) => list.reduce((acc, x) => acc + x.amount, 0);
+  const shortDay = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  const dayLabel = (date) => (date === ymd(new Date()) ? '오늘' : shortDay(date));
+  const whenText = (x) => dayLabel(x.date) + (x.time ? ' ' + x.time : '');
+
+  function monthItems(items) {
+    const ym = ymd(new Date()).slice(0, 7);
+    return items.filter((x) => x.date.startsWith(ym));
+  }
 
   function render() {
     const now = new Date();
@@ -299,7 +370,7 @@
     const items = loadAll();
     const todays = items.filter((x) => x.date === today);
     const weeks = items.filter((x) => x.date >= monday && x.date <= sunday);
-    const sum = (list) => list.reduce((acc, x) => acc + x.amount, 0);
+    const months = monthItems(items);
 
     $('today').textContent = `${now.getMonth() + 1}월 ${now.getDate()}일 (${'일월화수목금토'[now.getDay()]})`;
     $('total').textContent = won(sum(todays));
@@ -310,61 +381,164 @@
       b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
     });
 
-    const shown = filter === 'week' ? weeks : todays;
+    // 이번 달: 합계 · 분류별 합계 · CSV
+    $('monthBox').hidden = filter !== 'month';
+    if (filter === 'month') {
+      $('monthTotal').textContent = `${now.getMonth() + 1}월 합계 ${won(sum(months))} · ${months.length}건`;
+      $('catSums').replaceChildren(...Object.entries(CATS).map(([code, name]) => {
+        const s = sum(months.filter((x) => x.cat === code));
+        if (!s) return null;
+        const div = document.createElement('div');
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        dot.dataset.cat = code;
+        const b = document.createElement('b');
+        b.textContent = won(s);
+        div.append(dot, name, b);
+        return div;
+      }).filter(Boolean));
+      $('csvBtn').disabled = months.length === 0;
+    }
+
+    const shown = filter === 'week' ? weeks : filter === 'month' ? months : todays;
     $('empty').hidden = shown.length > 0;
     $('list').replaceChildren(...shown.map((x) => {
       const row = $('rowTpl').content.firstElementChild.cloneNode(true);
-      const day = x.date === today ? '오늘' : x.date.slice(5).replace('-', '/');
       row.querySelector('.dot').dataset.cat = x.cat;
       row.querySelector('.memo').textContent = x.memo;
-      row.querySelector('.meta').textContent = `${CATS[x.cat]} · ${day} ${x.time}`;
+      row.querySelector('.meta').textContent = `${CATS[x.cat]} · ${whenText(x)}`;
       row.querySelector('.price').textContent = won(x.amount);
+      row.classList.toggle('editing', !!editing && editing.id === x.id);
+      const what = row.querySelector('.what');
+      what.setAttribute('aria-label', `${x.memo} ${won(x.amount)} 수정`);
+      what.addEventListener('click', () => startEdit(x));
       const del = row.querySelector('.del');
       del.setAttribute('aria-label', `${x.memo} ${won(x.amount)} 삭제`);
       del.addEventListener('click', () => remove(x));
       return row;
     }));
+    renderDate();
+  }
+
+  function renderDate() {
+    const today = ymd(new Date());
+    if (pickDate && pickDate >= today) pickDate = '';
+    $('date').max = today;
+    $('date').value = pickDate || today;
+    $('dateText').textContent = pickDate
+      ? `${shortDay(pickDate)} (${'일월화수목금토'[new Date(pickDate + 'T12:00:00').getDay()]})`
+      : '오늘';
+    $('datePill').classList.toggle('past', !!pickDate);
+    $('dateReset').hidden = !pickDate;
+    $('submitBtn').textContent = editing ? '수정 저장' : pickDate ? `${shortDay(pickDate)}로 기록하기` : '기록하기';
   }
 
   /* ---------- 토스트 ---------- */
   let toastTimer;
-  let undoItem = null;
-  function toast(text, removed = null) {
+  let undoFn = null;
+  // undo: '실행 취소'를 누르면 실행할 함수 (있으면 버튼을 4초간 보여 준다)
+  function toast(text, undo = null) {
     clearTimeout(toastTimer);
-    undoItem = removed;
+    undoFn = undo;
     $('toastText').textContent = text;
-    $('undo').hidden = !removed;
+    $('undo').hidden = !undo;
     $('toast').classList.add('on');
-    toastTimer = setTimeout(hideToast, removed ? UNDO_MS : TOAST_MS);
+    toastTimer = setTimeout(hideToast, undo ? UNDO_MS : TOAST_MS);
   }
   function hideToast() {
     clearTimeout(toastTimer);
-    undoItem = null;
+    undoFn = null;
     $('toast').classList.remove('on');
   }
 
   /* ---------- 동작 ---------- */
+  function erase(id) {
+    try { localStorage.removeItem(PREFIX + id); return true; } catch { return false; }
+  }
+  // 지난 날짜 기록은 시각을 모르므로 비워 두고, 정렬용 시각은 그날 정오로 둔다
+  function stamp(date) {
+    const now = new Date();
+    if (date === ymd(now)) return { time: `${pad(now.getHours())}:${pad(now.getMinutes())}`, ts: now.getTime() };
+    const [y, m, d] = date.split('-').map(Number);
+    return { time: '', ts: new Date(y, m - 1, d, 12, 0).getTime() };
+  }
+
   function add({ cat, memo, amount }) {
     const now = new Date();
+    const date = pickDate || ymd(now);
     const item = {
       id: now.getTime().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
       cat,
       memo: memo || CATS[cat],
       amount,
-      date: ymd(now),
-      time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-      ts: now.getTime(),
+      date,
+      ...stamp(date),
     };
     if (!save(item)) return false;
+    pickDate = '';
     render();
-    toast(`${item.memo} ${won(amount)} 기록됨`);
+    const when = date === ymd(now) ? '' : shortDay(date) + ' ';
+    toast(`${when}${item.memo} ${won(amount)} 기록됨`, () => erase(item.id));
     return true;
   }
 
-  function remove(item) {
-    try { localStorage.removeItem(PREFIX + item.id); } catch { return; }
+  function update(before, { cat, memo, amount }) {
+    const date = pickDate || ymd(new Date());
+    const after = { ...before, cat, memo: memo || CATS[cat], amount, date };
+    if (date !== before.date) Object.assign(after, stamp(date));
+    if (!save(after)) return false;
+    stopEdit();
+    toast(`${after.memo} ${won(amount)}(으)로 수정했어요`, () => save(before));
+    return true;
+  }
+
+  function startEdit(x) {
+    editing = { ...x };
+    pickDate = x.date === ymd(new Date()) ? '' : x.date;
+    const form = $('form');
+    form.elements.cat.value = x.cat;
+    $('amount').value = x.amount.toLocaleString('ko-KR');
+    $('memo').value = x.memo;
+    $('editText').textContent = `✏ ${x.memo} (${whenText(x)}) 수정 중`;
+    $('editbar').hidden = false;
     render();
-    toast('삭제했어요', item);
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('amount').focus({ preventScroll: true });
+  }
+  function stopEdit() {
+    editing = null;
+    pickDate = '';
+    $('form').reset();
+    $('editbar').hidden = true;
+    render();
+  }
+
+  function remove(item) {
+    if (!erase(item.id)) return;
+    if (editing && editing.id === item.id) stopEdit();
+    render();
+    toast('삭제했어요', () => save(item));
+  }
+
+  function exportCsv() {
+    const items = monthItems(loadAll()).sort((a, b) => (a.date === b.date ? a.ts - b.ts : a.date < b.date ? -1 : 1));
+    if (!items.length) return;
+    const cell = (v) => {
+      let s = String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // 엑셀 수식 실행 방지
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    const rows = [['날짜', '시간', '분류', '메모', '금액']]
+      .concat(items.map((x) => [x.date, x.time, CATS[x.cat], x.memo, x.amount]));
+    rows.push(['', '', '', '합계', sum(items)]);
+    const csv = '\uFEFF' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `외근지출_${ymd(new Date()).slice(0, 7)}.csv`;
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast(`${items.length}건을 CSV로 내보냈어요`);
   }
 
   // 전화번호, 또는 구분자를 포함해 숫자가 10자리 이상 이어지면 계좌·카드번호로 본다
@@ -409,17 +583,36 @@
       toast('메모에서 전화·계좌번호를 지워 주세요');
       return;
     }
-    if (!add({ cat: e.target.elements.cat.value, memo, amount })) return;
-    e.target.reset();
+    const entry = { cat: e.target.elements.cat.value, memo, amount };
+    if (editing) {
+      if (!update(editing, entry)) return;
+    } else {
+      if (!add(entry)) return;
+      e.target.reset();
+      render();
+    }
     $('amount').focus();
   });
 
   $('undo').addEventListener('click', () => {
-    const item = undoItem;
-    if (!item || !save(item)) return;
+    const fn = undoFn;
+    if (!fn) return;
+    fn();
     render();
     toast('되돌렸어요');
   });
+
+  $('editCancel').addEventListener('click', () => { stopEdit(); $('amount').focus(); });
+
+  $('date').addEventListener('click', (e) => { try { e.target.showPicker(); } catch {} });
+  $('date').addEventListener('change', (e) => {
+    const v = e.target.value;
+    pickDate = /^\d{4}-\d{2}-\d{2}$/.test(v) && v < ymd(new Date()) ? v : '';
+    renderDate();
+  });
+  $('dateReset').addEventListener('click', () => { pickDate = ''; renderDate(); });
+
+  $('csvBtn').addEventListener('click', exportCsv);
 
   document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     filter = b.dataset.filter;
