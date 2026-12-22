@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- 외부 전송 금지: 브라우저가 모든 외부 요청을 차단한다 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; frame-src blob:; form-action 'none'; base-uri 'none'">
 <meta name="color-scheme" content="light dark">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="data:,">
@@ -30,6 +30,7 @@
     --meal: #d4492c;
     --parking: #2463dc;
     --transit: #1c8757;
+    --lodging: #7448aa;
     --etc: #76828d;
     --kb: 0px;
   }
@@ -52,6 +53,7 @@
       --meal: #f0785d;
       --parking: #77a4ff;
       --transit: #4fc08a;
+      --lodging: #bc93ef;
       --etc: #98a4ae;
     }
   }
@@ -133,6 +135,23 @@
     background: var(--card); font-size: 15px; font-weight: 600;
   }
   .preset b { font-weight: 600; color: var(--action); white-space: nowrap; }
+  .receipt-controls, .receipt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .receipt-button {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+    padding: 5px 10px; border: 1px solid var(--line); border-radius: 10px;
+    color: var(--action); background: var(--card); font: inherit; font-size: 13px; font-weight: 600;
+  }
+  .receipt-button[hidden], .receipt-controls [hidden] { display: none; }
+  #receiptName { flex-basis: 100%; overflow-wrap: anywhere; }
+  .what .receipt-button { margin-top: 4px; text-align: left; }
+  #receiptDialog {
+    width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto;
+    padding: 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--card);
+  }
+  #receiptDialog::backdrop { background: rgb(0 0 0 / 0.55); }
+  #receiptTitle { margin-bottom: 8px; overflow-wrap: anywhere; }
+  #receiptPreview img { display: block; max-width: 100%; max-height: 68dvh; margin: 12px auto 0; object-fit: contain; }
+  #receiptPreview iframe { display: block; width: 100%; height: 64dvh; margin-top: 12px; border: 1px solid var(--line); }
 
   /* 최근 내역 */
   .list-head { display: flex; justify-content: space-between; align-items: center; }
@@ -149,6 +168,7 @@
   .dot[data-cat="meal"] { background: var(--meal); }
   .dot[data-cat="parking"] { background: var(--parking); }
   .dot[data-cat="transit"] { background: var(--transit); }
+  .dot[data-cat="lodging"] { background: var(--lodging); }
   .what { flex: 1; min-width: 0; }
   .memo { font-weight: 600; overflow-wrap: anywhere; }
   .meta { font-size: 13px; color: var(--sub); }
@@ -196,6 +216,16 @@
         <input id="memo" type="text" maxlength="60" enterkeyhint="done" placeholder="메모 (선택)" aria-label="메모(선택)" aria-describedby="notice">
       </div>
       <p class="notice" id="notice">실명·전화번호·계좌번호는 적지 마세요.</p>
+      <div class="receipt-controls">
+        <button class="receipt-button" id="chooseReceipt" type="button">영수증 첨부</button>
+        <input id="receiptFile" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" hidden>
+        <select class="receipt-button" id="receiptKind" aria-label="영수증 종류" hidden>
+          <option value="card">카드 영수증</option>
+          <option value="cash">현금영수증</option>
+        </select>
+        <button class="receipt-button" id="clearReceipt" type="button" hidden>첨부 취소</button>
+        <p class="notice" id="receiptName" role="status" hidden></p>
+      </div>
       <button class="submit" type="submit">기록하기</button>
     </form>
     <div class="presets" id="presets"></div>
@@ -214,6 +244,15 @@
   </section>
 </main>
 
+<dialog id="receiptDialog" aria-labelledby="receiptTitle">
+  <h2 id="receiptTitle">영수증</h2>
+  <div class="receipt-actions">
+    <a class="receipt-button" id="openReceipt" target="_blank" rel="noopener">새 탭에서 열기</a>
+    <button class="receipt-button" id="closeReceipt" type="button" autofocus>닫기</button>
+  </div>
+  <div id="receiptPreview"></div>
+</dialog>
+
 <div class="toast" id="toast">
   <p id="toastText" role="status"></p>
   <button type="button" id="undo" hidden>실행 취소</button>
@@ -222,7 +261,10 @@
 <template id="rowTpl">
   <li class="row">
     <span class="dot"></span>
-    <div class="what"><p class="memo"></p><p class="meta"></p></div>
+    <div class="what">
+      <p class="memo"></p><p class="meta"></p>
+      <button type="button" class="receipt-button view-receipt" hidden></button>
+    </div>
     <span class="price"></span>
     <button type="button" class="del">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
@@ -234,12 +276,13 @@
 (() => {
   'use strict';
 
-  const CATS = { coffee: '커피', meal: '식사', parking: '주차', transit: '교통', etc: '기타' };
+  const CATS = { coffee: '커피', meal: '식사', parking: '주차', transit: '교통', lodging: '숙박비', etc: '기타' };
   const PRESETS = [
     { cat: 'coffee', memo: '아메리카노', amount: 4500 },
     { cat: 'meal', memo: '점심', amount: 10000 },
     { cat: 'parking', memo: '주차', amount: 3000 },
     { cat: 'transit', memo: '택시', amount: 12000 },
+    { cat: 'lodging', memo: '숙박비', amount: 80000 },
   ];
   const DEFAULT_CAT = 'coffee';
   const PREFIX = 'exp:';
@@ -247,6 +290,8 @@
   const MAX_DIGITS = 9;
   const TOAST_MS = 1600;
   const UNDO_MS = 4000;
+  const RECEIPT_LABELS = { card: '카드 영수증', cash: '현금영수증' };
+  const RECEIPT_MAX_BYTES = 15 * 1024 * 1024;
 
   const $ = (id) => document.getElementById(id);
   const won = (n) => n.toLocaleString('ko-KR') + '원';
@@ -268,7 +313,9 @@
         if (!key.startsWith(PREFIX)) continue;
         try {
           const item = JSON.parse(localStorage.getItem(key));
-          if (isValid(item) && key === PREFIX + item.id) items.push(item);
+          if (!isValid(item) || key !== PREFIX + item.id) continue;
+          if (!item.deletedAt) items.push(item);
+          else if (item.deletedAt + UNDO_MS <= Date.now()) discardReceipt(item);
         } catch { /* 손상된 항목은 건너뛴다 */ }
       }
     } catch { /* 저장소가 막힌 브라우저 */ }
@@ -283,6 +330,88 @@
       return false;
     }
   }
+
+  /* ---------- 영수증 ---------- */
+  let receiptDatabase;
+  function openReceiptDatabase() {
+    receiptDatabase ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open('field-expense-receipts', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('files');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(error => {
+      receiptDatabase = null;
+      throw error;
+    });
+    return receiptDatabase;
+  }
+
+  async function receiptRequest(mode, operation) {
+    const db = await openReceiptDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('files', mode);
+      const request = operation(transaction.objectStore('files'));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  async function receiptType(file) {
+    const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const text = String.fromCharCode(...bytes);
+    if (text.startsWith('%PDF-')) return 'application/pdf';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (bytes[0] === 0x89 && text.slice(1, 4) === 'PNG') return 'image/png';
+    if (text.startsWith('RIFF') && text.slice(8, 12) === 'WEBP') return 'image/webp';
+    return '';
+  }
+
+  function updateReceiptInput() {
+    const file = $('receiptFile').files[0];
+    $('receiptKind').hidden = $('clearReceipt').hidden = $('receiptName').hidden = !file;
+    $('receiptName').textContent = file?.name ?? '';
+  }
+
+  let previewUrl;
+  async function showReceipt(item) {
+    try {
+      const file = await receiptRequest('readonly', store => store.get(item.id));
+      if (!file) {
+        toast('저장된 영수증 파일을 찾을 수 없어요');
+        return;
+      }
+      const dialog = $('receiptDialog');
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = URL.createObjectURL(file);
+      const isPdf = file.type === 'application/pdf';
+      const label = RECEIPT_LABELS[item.receipt];
+      const preview = document.createElement(isPdf ? 'iframe' : 'img');
+      if (isPdf) preview.title = label + ' PDF';
+      else preview.alt = label + ' 사진';
+      preview.src = previewUrl;
+      $('receiptTitle').textContent = `${item.memo} · ${label}`;
+      $('openReceipt').href = previewUrl;
+      $('receiptPreview').replaceChildren(preview);
+      if (!dialog.open) dialog.showModal();
+    } catch {
+      toast('영수증 파일을 열 수 없어요');
+    }
+  }
+
+  $('chooseReceipt').addEventListener('click', () => $('receiptFile').click());
+  $('receiptFile').addEventListener('change', updateReceiptInput);
+  $('clearReceipt').addEventListener('click', () => {
+    $('receiptFile').value = '';
+    updateReceiptInput();
+    $('chooseReceipt').focus();
+  });
+  $('closeReceipt').addEventListener('click', () => $('receiptDialog').close());
+  $('receiptDialog').addEventListener('close', () => {
+    $('receiptPreview').replaceChildren();
+    $('openReceipt').removeAttribute('href');
+    URL.revokeObjectURL(previewUrl);
+    previewUrl = undefined;
+  });
 
   /* ---------- 화면 ---------- */
   let filter = 'today';
@@ -319,6 +448,12 @@
       row.querySelector('.memo').textContent = x.memo;
       row.querySelector('.meta').textContent = `${CATS[x.cat]} · ${day} ${x.time}`;
       row.querySelector('.price').textContent = won(x.amount);
+      if (Object.hasOwn(RECEIPT_LABELS, x.receipt)) {
+        const view = row.querySelector('.view-receipt');
+        view.hidden = false;
+        view.textContent = RECEIPT_LABELS[x.receipt] + ' 보기';
+        view.addEventListener('click', () => showReceipt(x));
+      }
       const del = row.querySelector('.del');
       del.setAttribute('aria-label', `${x.memo} ${won(x.amount)} 삭제`);
       del.addEventListener('click', () => remove(x));
@@ -329,8 +464,17 @@
   /* ---------- 토스트 ---------- */
   let toastTimer;
   let undoItem = null;
+  function discardReceipt(item) {
+    if (!item?.receipt) return;
+    const key = PREFIX + item.id;
+    receiptRequest('readwrite', store => store.delete(item.id)).then(() => {
+      const current = JSON.parse(localStorage.getItem(key));
+      if (current?.deletedAt === item.deletedAt && item.deletedAt) localStorage.removeItem(key);
+    }).catch(() => {});
+  }
   function toast(text, removed = null) {
     clearTimeout(toastTimer);
+    discardReceipt(undoItem);
     undoItem = removed;
     $('toastText').textContent = text;
     $('undo').hidden = !removed;
@@ -339,12 +483,15 @@
   }
   function hideToast() {
     clearTimeout(toastTimer);
+    discardReceipt(undoItem);
     undoItem = null;
     $('toast').classList.remove('on');
   }
 
   /* ---------- 동작 ---------- */
-  function add({ cat, memo, amount }) {
+  let saving = false;
+  async function add({ cat, memo, amount }) {
+    if (saving) return false;
     const now = new Date();
     const item = {
       id: now.getTime().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
@@ -355,14 +502,49 @@
       time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
       ts: now.getTime(),
     };
-    if (!save(item)) return false;
+    const file = $('receiptFile').files[0];
+    if (file) {
+      if (file.size > RECEIPT_MAX_BYTES) {
+        toast('영수증은 15MB 이하의 파일로 첨부해 주세요');
+        return false;
+      }
+      const kind = $('receiptKind').value;
+      saving = true;
+      try {
+        const type = await receiptType(file);
+        if (!type) {
+          toast('PDF, JPG, PNG 또는 WebP 파일을 첨부해 주세요');
+          return false;
+        }
+        item.receipt = kind;
+        await receiptRequest('readwrite', store => store.put(file.slice(0, file.size, type), item.id));
+      } catch {
+        toast('영수증 파일을 저장할 수 없어요');
+        return false;
+      } finally {
+        saving = false;
+      }
+    }
+    if (!save(item)) {
+      discardReceipt(item);
+      return false;
+    }
+    if ($('receiptFile').files[0] === file) {
+      $('receiptFile').value = '';
+      updateReceiptInput();
+    }
     render();
     toast(`${item.memo} ${won(amount)} 기록됨`);
     return true;
   }
 
   function remove(item) {
-    try { localStorage.removeItem(PREFIX + item.id); } catch { return; }
+    if (item.receipt) {
+      item = { ...item, deletedAt: Date.now() };
+      if (!save(item)) return;
+    } else {
+      try { localStorage.removeItem(PREFIX + item.id); } catch { return; }
+    }
     render();
     toast('삭제했어요', item);
   }
@@ -395,7 +577,7 @@
   });
 
   // 메모 칸의 Enter는 폼 기본 제출로 처리되어 한글 조합 중 입력과 충돌하지 않는다
-  $('form').addEventListener('submit', (e) => {
+  $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const amount = Number(digitsOf($('amount').value));
     const memo = $('memo').value.trim();
@@ -409,14 +591,22 @@
       toast('메모에서 전화·계좌번호를 지워 주세요');
       return;
     }
-    if (!add({ cat: e.target.elements.cat.value, memo, amount })) return;
+    if (!(await add({ cat: e.target.elements.cat.value, memo, amount }))) return;
     e.target.reset();
+    updateReceiptInput();
     $('amount').focus();
   });
 
   $('undo').addEventListener('click', () => {
     const item = undoItem;
-    if (!item || !save(item)) return;
+    if (!item) return;
+    const { deletedAt, ...restored } = item;
+    if (deletedAt && deletedAt + UNDO_MS <= Date.now()) {
+      hideToast();
+      return;
+    }
+    if (!save(restored)) return;
+    undoItem = null;
     render();
     toast('되돌렸어요');
   });
@@ -448,6 +638,15 @@
     b.addEventListener('click', () => add(p));
     $('presets').append(b);
   }
+  const otherPreset = document.createElement('button');
+  otherPreset.type = 'button';
+  otherPreset.className = 'preset';
+  otherPreset.textContent = '기타 · 금액 입력';
+  otherPreset.addEventListener('click', () => {
+    $('form').elements.cat.value = 'etc';
+    $('amount').focus();
+  });
+  $('presets').append(otherPreset);
 
   if (window.visualViewport) {
     const vv = window.visualViewport;
